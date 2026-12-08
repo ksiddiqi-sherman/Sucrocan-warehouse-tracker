@@ -15,14 +15,25 @@ const CONFIG = {
     Night: { start: "19:00", end: "07:00" },
   },
 
-  // Crew on every shift (one person per role)
-  crew: [
-    { key: "supervisor", label: "Shift Supervisor" },
-    { key: "loader1",    label: "Loader 1 — rail car / liquid truck / bulk truck" },
-    { key: "loader2",    label: "Loader 2 — rail car / liquid truck / bulk truck" },
-    { key: "bagger",     label: "Bagger — 1 MT totes" },
-    { key: "packaging",  label: "Packaging Operator" },
-  ],
+  // Crew per shift (one person per role). Keys must match CREW_BY_SHIFT in Code.gs.
+  crewByShift: {
+    Day: [
+      { key: "supervisor", label: "Shift Supervisor" },
+      { key: "loader1",    label: "Loader 1" },
+      { key: "loader2",    label: "Loader 2" },
+      { key: "labour1",    label: "General Labour 1" },
+      { key: "labour2",    label: "General Labour 2" },
+    ],
+    Night: [
+      { key: "supervisor", label: "Shift Supervisor" },
+      { key: "loader1",    label: "Loader 1" },
+      { key: "loader2",    label: "Loader 2" },
+      { key: "loader3",    label: "Loader 3" },
+      { key: "loader4",    label: "Loader 4" },
+      { key: "labour1",    label: "General Labour 1" },
+      { key: "labour2",    label: "General Labour 2" },
+    ],
+  },
 
   // Load types in the load log. Changing these names also needs Code.gs (calcTotals).
   loadTypes: [

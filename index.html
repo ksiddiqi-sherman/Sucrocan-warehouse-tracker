@@ -147,6 +147,36 @@ input[readonly] { background: var(--gray-100); }
 .tbl .num { width: 110px; }
 .tbl .mt { color: var(--gray-600); font-size: .8rem; white-space: nowrap; }
 
+/* ── Crew attendance ── */
+.crew-row {
+  display: grid;
+  grid-template-columns: 150px 1fr auto;
+  gap: 8px 10px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--gray-200);
+}
+.crew-row.invalid { background: #fef2f2; border-radius: 6px; padding: 8px; }
+.crew-role { font-size: .85rem; font-weight: 600; color: var(--gray-800); }
+.att { display: flex; gap: 6px; }
+.att-btn {
+  border: 1.5px solid var(--gray-300);
+  background: var(--white);
+  color: var(--gray-600);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: .82rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.att-btn.yes.on { background: var(--green); border-color: var(--green); color: #fff; }
+.att-btn.no.on  { background: var(--red);   border-color: var(--red);   color: #fff; }
+@media (max-width: 560px) {
+  .crew-row { grid-template-columns: 1fr auto; }
+  .crew-role { grid-column: 1 / -1; }
+}
+
 /* ── Repeating rows (loads, downtime…) ── */
 .row-box {
   border: 1px solid var(--gray-200);
@@ -294,10 +324,10 @@ input[readonly] { background: var(--gray-100); }
 
   <!-- 2. CREW -->
   <section class="card" id="sec-crew">
-    <div class="card-header">👷 Crew on Shift</div>
+    <div class="card-header">👷 Crew on Shift <span class="tag" id="crew-tag"></span></div>
     <div class="card-body">
-      <p class="hint">One supervisor, two loaders (bulk rail car / liquid truck / bulk truck), one bagger (1 MT totes) and one packaging operator. Untick “Present” if someone was absent.</p>
-      <table class="tbl" id="crew-table"></table>
+      <p class="hint">Enter each person's name and tap <b>✓ Present</b> or <b>✗ Absent</b> for every role. The list changes with the shift (day 5 roles, night 7).</p>
+      <div id="crew-list"></div>
     </div>
   </section>
 
@@ -481,6 +511,7 @@ const state = {
   molasses: [],
   downtime: [],
   photos: { controlRoom: [], loadingStation: [], warehouse: [], dome: [] },
+  crew: {},   // role key → { name, present: true | false | null (not marked yet) }
   lastInv: {},
 };
 
@@ -501,13 +532,32 @@ const fmtMin = m => m ? (m >= 60 ? Math.floor(m / 60) + " h " + (m % 60) + " min
 // ============================================================
 //  BUILD STATIC SECTIONS
 // ============================================================
+// Roles for the shift currently selected; names and attendance live in state.crew by role key,
+// so switching Day ↔ Night keeps whatever was already entered for roles both shifts share
+const crewRoles = () => CONFIG.crewByShift[$("s-shift").value] || CONFIG.crewByShift.Day;
+const crewOf = key => state.crew[key] || (state.crew[key] = { name: "", present: null });
+
 function buildCrew() {
-  $("crew-table").innerHTML = `<tr><th>Role</th><th>Name</th><th style="width:70px">Present</th></tr>` +
-    CONFIG.crew.map(c => `<tr>
-      <td style="font-size:.82rem">${esc(c.label)}${c.key === "supervisor" ? ' <span style="color:var(--red)">*</span>' : ""}</td>
-      <td><input id="crew-${c.key}" placeholder="Name" oninput="touch()"></td>
-      <td style="text-align:center"><input type="checkbox" id="crewp-${c.key}" checked onchange="touch()" style="width:20px;height:20px"></td>
-    </tr>`).join("");
+  $("crew-list").innerHTML = crewRoles().map(c => {
+    const p = crewOf(c.key);
+    return `<div class="crew-row" id="crewrow-${c.key}">
+      <div class="crew-role">${esc(c.label)}${c.key === "supervisor" ? ' <span class="req">*</span>' : ""}</div>
+      <input class="crew-name" data-crew="${c.key}" value="${esc(p.name)}" placeholder="Name" oninput="crewOf('${c.key}').name = this.value; touch()">
+      <div class="att">
+        <button type="button" class="att-btn yes${p.present === true ? " on" : ""}" onclick="setAttendance('${c.key}', true)">✓ Present</button>
+        <button type="button" class="att-btn no${p.present === false ? " on" : ""}" onclick="setAttendance('${c.key}', false)">✗ Absent</button>
+      </div>
+    </div>`;
+  }).join("");
+}
+
+function setAttendance(key, here) {
+  crewOf(key).present = here;
+  const row = $("crewrow-" + key);
+  row.querySelector(".yes").classList.toggle("on", here === true);
+  row.querySelector(".no").classList.toggle("on", here === false);
+  row.classList.remove("invalid");
+  touch();
 }
 
 function buildPackaged() {
@@ -803,7 +853,8 @@ function recalc() {
     + `<span>Bulk<br><b>${t.bulkMT.toFixed(1)}</b></span>`
     + `<span>Packaged<br><b>${t.pkgShipMT.toFixed(1)}</b></span>`
     + `<span>Downtime<br><b>${(t.dtMin / 60).toFixed(1)} h</b></span>`
-    + `<span>Crew<br><b>${crewPresent()}/${CONFIG.crew.length}</b></span>`;
+    + `<span>Crew<br><b>${crewPresent()}/${crewRoles().length}</b></span>`;
+  $("crew-tag").textContent = `${crewPresent()} of ${crewRoles().length} present`;
 }
 
 let draftTimer, ready = false;
@@ -821,6 +872,7 @@ function onShiftChange() {
   const s = CONFIG.shifts[$("s-shift").value];
   $("s-start").value = s.start;
   $("s-end").value = s.end;
+  buildCrew();
   touch();
 }
 
@@ -847,7 +899,12 @@ function validate() {
   const inRow = (id, f) => document.querySelector(`#${id} [data-f="${f}"]`);
 
   if (!$("s-date").value) bad($("s-date"), "Shift date is missing.");
-  if (!$("crew-supervisor").value.trim()) bad($("crew-supervisor"), "Supervisor name is required.");
+  crewRoles().forEach(c => {
+    const p = crewOf(c.key), nameEl = document.querySelector(`[data-crew="${c.key}"]`);
+    if (c.key === "supervisor" && !p.name.trim()) bad(nameEl, "Shift Supervisor name is required.");
+    else if (p.present === true && !p.name.trim()) bad(nameEl, `${c.label}: enter the name of the person present.`);
+    if (p.present === null) bad($("crewrow-" + c.key), `${c.label}: tap ✓ Present or ✗ Absent.`);
+  });
 
   state.loads.forEach((l, i) => {
     const id = "load-" + i, n0 = errs.length, tag = `Load #${i + 1}`;
@@ -893,12 +950,13 @@ function validate() {
   return errs;
 }
 
-// Same rule as Code.gs: a role is present when it has a name and "Present" is ticked
-const crewPresent = () => CONFIG.crew.filter(c => $("crew-" + c.key).value.trim() && $("crewp-" + c.key).checked).length;
+// Same rule as Code.gs: a role counts only when marked ✓ Present
+const crewPresent = () => crewRoles().filter(c => crewOf(c.key).present === true).length;
 
+// Only the roles on the selected shift are sent
 function crewPayload() {
   const c = {};
-  CONFIG.crew.forEach(r => c[r.key] = { name: $("crew-" + r.key).value.trim(), present: $("crewp-" + r.key).checked });
+  crewRoles().forEach(r => c[r.key] = { name: crewOf(r.key).name.trim(), present: crewOf(r.key).present === true });
   return c;
 }
 
@@ -919,7 +977,7 @@ function buildPayload(photoUrls) {
     shift: $("s-shift").value,
     start: $("s-start").value,
     end: $("s-end").value,
-    supervisor: $("crew-supervisor").value.trim(),
+    supervisor: crewOf("supervisor").name.trim(),
     crew: crewPayload(),
     loads: state.loads.map((l, i) => ({
       type: l.type, unitNo: l.unitNo.trim(), customer: l.customer.trim(), bol: l.bol.trim(),
@@ -966,12 +1024,12 @@ function review() {
   const photoCount = Object.values(state.photos).reduce((a, p) => a + p.length, 0) + state.loads.length;
   $("review-title").textContent = "Review shift report";
   box.innerHTML = `
-    <p><b>${esc($("s-date").value)} · ${esc($("s-shift").value)} shift</b> (${$("s-start").value}–${$("s-end").value}) · ${esc($("crew-supervisor").value)}</p>
-    <div class="sum-h">Crew — ${crewPresent()} of ${CONFIG.crew.length} present</div>
+    <p><b>${esc($("s-date").value)} · ${esc($("s-shift").value)} shift</b> (${$("s-start").value}–${$("s-end").value}) · ${esc(crewOf("supervisor").name)}</p>
+    <div class="sum-h">Crew — ${crewPresent()} of ${crewRoles().length} present</div>
     <table class="sum-tbl">
-      ${CONFIG.crew.map(c => {
-        const name = $("crew-" + c.key).value.trim(), here = name && $("crewp-" + c.key).checked;
-        return row(esc(c.label.split(" — ")[0]) + (name ? " — " + esc(name) : ""), here ? "✅ Present" : '<span style="color:var(--red)">❌ Absent</span>');
+      ${crewRoles().map(c => {
+        const p = crewOf(c.key);
+        return row(esc(c.label) + (p.name.trim() ? " — " + esc(p.name.trim()) : ""), p.present ? "✅ Present" : '<span style="color:var(--red)">✗ Absent</span>');
       }).join("")}
     </table>
     <div class="sum-h">Shipped</div>
@@ -1110,6 +1168,7 @@ function collectDraft() {
     loads: state.loads.map(l => ({ ...l, ticket: null })),
     molasses: state.molasses,
     downtime: state.downtime,
+    crew: state.crew,
   };
 }
 function saveDraft(announce) {
@@ -1131,6 +1190,7 @@ function restoreDraft() {
   state.loads = d.loads || [];
   state.molasses = d.molasses || [];
   state.downtime = d.downtime || [];
+  state.crew = d.crew || {};
   renderLoads(); renderMolasses(); renderDowntime();
   Object.entries(d.fields || {}).forEach(([id, v]) => {
     const el = $(id);
